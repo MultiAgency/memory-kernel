@@ -2,15 +2,17 @@
 hand cards their forms make.
 
 Every tool must declare ``x-side-effect`` and annotate every ``input_schema`` property in ``x-args``; a missing
-annotation is refused (no inference). A form such as ``"play {pattern} on {source}"`` generates one live hand card whose
-meaning is the one-step procedure calling the tool with the form's slots bound by name. ``x-runner`` says where the
-tool's step runs: ``office`` (the default) or ``agent``.
+annotation is refused (no inference). A property's ``pattern`` (JSON Schema's) must compile; it is checked against
+the argument at plan time (``constraints.check_pattern``). A form such as ``"play {pattern} on {source}"`` generates
+one live hand card whose meaning is the one-step procedure calling the tool with the form's slots bound by name.
+``x-runner`` says where the tool's step runs: ``office`` (the default) or ``agent``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,8 +79,23 @@ def _params(tool: Mapping, name: str) -> tuple[ToolParam, ...]:
             raise CatalogueError(f"{where}.many must be a boolean")
         kind = _opt_str(note.get("kind"), f"{where}.kind")
         constraint = _opt_str(note.get("constraint"), f"{where}.constraint")
-        out.append(ToolParam(arg, role=role, kind=kind, constraint=constraint, many=many))
+        pattern = _pattern(props[arg], f"tool {name!r}: input_schema.properties.{arg}.pattern")
+        out.append(ToolParam(arg, role=role, kind=kind, constraint=constraint, many=many, pattern=pattern))
     return tuple(out)
+
+
+def _pattern(prop: object, where: str) -> str | None:
+    """The ``pattern`` a parameter's ``input_schema`` property declares, as JSON Schema writes it: a regular
+    expression the argument's text must match somewhere (``re.search``, unanchored unless it anchors itself)."""
+    pattern = prop.get("pattern") if isinstance(prop, Mapping) else None
+    if pattern is None:
+        return None
+    _opt_str(pattern, where)
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise CatalogueError(f"{where} is not a regular expression: {exc}") from None
+    return pattern
 
 
 def _returns(row: Mapping, name: str, params: tuple[ToolParam, ...]) -> str | None:

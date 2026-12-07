@@ -1,6 +1,6 @@
 """Slot constraints from tool parameters, checked at plan time: the rule (kind labels, WordNet concept with the
-any-sense rule, unknown), the executor blocking only a store-kind mismatch on a resolved entity while a lexical
-(WordNet) check rides on the issued step, and a failed check riding on the issued step."""
+any-sense rule, a property's pattern, unknown), the executor blocking only a store-kind mismatch on a resolved entity
+while a lexical (WordNet) or pattern check rides on the issued step, and a failed check riding on the issued step."""
 
 import asyncio
 import threading
@@ -9,12 +9,13 @@ import pytest
 
 from memory_kernel.runtime import constraints
 from memory_kernel.runtime.api import default_registry
-from memory_kernel.runtime.constraints import check_constraint
+from memory_kernel.runtime.constraints import check_constraint, check_pattern
 from memory_kernel.runtime.executor import Turn, execute
 from memory_kernel.runtime.program import Program, ToolParam, ToolSpec
 
 TUNE = ToolParam("pattern", role="theme", constraint="tune")
 INSTRUMENT = ToolParam("source", role="instrument", constraint="instrument")
+NOTES = ToolParam("pattern", role="theme", pattern="^[a-g]+$")
 
 
 @pytest.mark.parametrize(
@@ -52,12 +53,42 @@ def test_entity_kind_is_checked():
     assert check_constraint([ana], person) == ("pass", None)
 
 
-def _make_sound(constraint: bool) -> ToolSpec:
+@pytest.mark.parametrize(
+    "value, param, expected",
+    [
+        ("cdef", NOTES, ("pass", None)),
+        ("a brass kettle", NOTES, ("fail", "a brass kettle does not match ^[a-g]+$")),  # a slot that took a phrase
+        ("cafe", ToolParam("pattern", pattern="fe"), ("pass", None)),  # unanchored, as JSON Schema reads a pattern
+        ("", NOTES, ("unknown", None)),  # no text, nothing to match
+        ({"uuid": "u1", "name": "cdef", "kinds": []}, NOTES, ("unknown", None)),  # an entity is identified, not spelled
+        (["cdef", "kettle"], NOTES, ("fail", "kettle does not match ^[a-g]+$")),  # a set fails on one failing member
+        (["cdef", "bead"], NOTES, ("pass", None)),
+        ("anything", ToolParam("x"), ("pass", None)),  # nothing declared, nothing to check
+    ],
+)
+def test_pattern_rule(value, param, expected):
+    assert check_pattern(value, param) == expected
+
+
+def _make_sound(constraint: bool, pattern: str | None = None) -> ToolSpec:
     return ToolSpec(
         "make_sound",
-        (ToolParam("pattern", constraint="tune" if constraint else None), ToolParam("source")),
+        (ToolParam("pattern", constraint="tune" if constraint else None, pattern=pattern), ToolParam("source")),
         True,
     )
+
+
+def test_pattern_check_never_blocks_a_step():
+    """A failed pattern rides on the issued step beside the lexical check, after it; the game's Resolve decides."""
+    [step] = _execute(_sound_program("a brass kettle"), _make_sound(False, "^[a-g]+$")).pending
+    assert step.checks == ({"param": "pattern", "pattern": "^[a-g]+$", "result": "fail"},)
+    both = _execute(_sound_program("kettle"), _make_sound(True, "^[a-g]+$"))
+    assert both.problems == [] and both.pending[0].checks == (
+        {"param": "pattern", "constraint": "tune", "result": "fail"},
+        {"param": "pattern", "pattern": "^[a-g]+$", "result": "fail"},
+    )
+    [fits] = _execute(_sound_program("cdef"), _make_sound(False, "^[a-g]+$")).pending
+    assert fits.checks == ({"param": "pattern", "pattern": "^[a-g]+$", "result": "pass"},)
 
 
 def _sound_program(pattern: str) -> Program:

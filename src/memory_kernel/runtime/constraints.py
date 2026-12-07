@@ -16,11 +16,17 @@ to the issued step (``ToolStep.checks``) and never blocks on it: WordNet is too 
 keyboard is a device, not an instrument), so the game's Resolve decides. Several values (a ``many`` argument) pass when all pass,
 fail when one fails, else are unknown. The diagnostic of a ``fail`` reads ``"<text> is not a <constraint>"`` (or
 ``"... is not a <kind>"``). No word lists: the head is a dependency / POS test, the concept test is WordNet's.
+
+``check_pattern(value, param)`` answers the same for ``param.pattern``, the regular expression the parameter's
+``input_schema`` property declares: text passes when the pattern matches somewhere in it (``re.search``, as JSON Schema
+reads a pattern) and fails otherwise; an entity, or no text, is ``unknown``. It rides on the step beside the lexical
+check and never blocks either: the catalogue states the shape it expects, and the game's Resolve decides.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -52,6 +58,25 @@ def check_constraint(value: Any, param: ToolParam) -> tuple[ConstraintCheck, str
     if isinstance(value, str) and value.strip() and param.constraint is not None:
         return _check_text(value.strip(), param.constraint)
     return "unknown", None
+
+
+def check_pattern(value: Any, param: ToolParam) -> tuple[ConstraintCheck, str | None]:
+    """Check one bound argument against its parameter's pattern (see the module docstring)."""
+    if param.pattern is None:
+        return "pass", None
+    if isinstance(value, (list, tuple, set, frozenset)):
+        results = [check_pattern(item, param) for item in value]
+        failed = next((r for r in results if r[0] == "fail"), None)
+        if failed is not None:
+            return failed
+        if results and all(r[0] == "pass" for r in results):
+            return "pass", None
+        return "unknown", None
+    if not isinstance(value, str) or not value.strip():
+        return "unknown", None
+    if re.search(param.pattern, value):
+        return "pass", None
+    return "fail", f"{value} does not match {param.pattern}"
 
 
 def _check_entity(entity: Mapping[str, Any], param: ToolParam) -> tuple[ConstraintCheck, str | None]:

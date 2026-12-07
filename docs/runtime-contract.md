@@ -36,7 +36,8 @@ A pending tool step is `{step_id, tool, args, side_effect, needs_confirmation, a
 
 - `step_id` is `<plan_id>:<i>:<occ>`. No id is valid in two plans.
 - `actor` is the turn's speaker.
-- `checks` is `[{param, constraint, result}]` with `result` one of `pass`, `fail`, `unknown`.
+- `checks` is `[{param, constraint, result}]`, with `{param, pattern, result}` beside an argument whose property
+  declares a `pattern` ([Slot constraints](#slot-constraints)); `result` is one of `pass`, `fail`, `unknown`.
 
 A `licence` row is `{tool, side_effect, needs_confirmation, reads, writes}`.
 
@@ -466,6 +467,11 @@ A catalogue parameter may declare a `constraint` (a WordNet concept, such as `tu
 - Today this applies only to hand-written cards whose meanings resolve entities (`find-entity`). Generated catalogue
   cards bind slots as text and never resolve entities, so a catalogue `kind` does not block. Whether kind-typed
   parameters resolve is for the workshop plan to decide (R7).
+- A parameter's `input_schema` property may declare a `pattern`, as JSON Schema does (a regular expression, matched
+  anywhere in the argument's text unless it anchors itself). It is checked at plan time like a lexical constraint and
+  **never blocks** either: its result rides on the issued step as `{param, pattern, result}`. A slot that swallowed
+  more than its argument ("check passes and typecheck" for a script name) then fails a pattern such as `^\S+$`, which
+  a concept cannot say. A pattern that does not compile refuses the catalogue.
 
 ## Standing
 
@@ -550,7 +556,8 @@ binds the reference when the body is taught; a stored body never holds the turn 
 
 A bonfire's catalogue (`BonfireMeta.catalogue_json`, absent until the first `PUT`: no tools) is `kernel-catalogue/v1`. Each tool has:
 
-- `name`, `input_schema` (its properties are the parameters) and `x-side-effect` (required, boolean).
+- `name`, `input_schema` (its properties are the parameters; a property's `pattern` is checked at plan time, see
+  [Slot constraints](#slot-constraints)) and `x-side-effect` (required, boolean).
 - `x-args`: one entry per parameter with `role` (required) and optional `kind`, `constraint`, `many`, `fill` and `optional`
   (the last two are read for actions: see [Changes, records and actions](#changes-records-and-actions)).
 - `x-consent`: `confirm` (default) or `speaker_turn`.

@@ -56,6 +56,21 @@ def test_catalogue_loads_typed_tools(tmp_path):
     assert len(cat.sha256) == 64
 
 
+def test_a_property_pattern_is_kept_and_must_compile(tmp_path):
+    """A parameter's ``input_schema`` property may declare a JSON Schema ``pattern``: the parameter keeps it for the
+    plan-time check. One that is not a non-empty string, or does not compile, refuses the catalogue naming the tool."""
+    notes = _tool()
+    notes["input_schema"]["properties"]["pattern"] = {"type": "string", "pattern": "^[a-g]+$"}
+    [sound] = load_catalogue(_write(tmp_path, notes)).tools
+    assert sound.params[0] == ToolParam("pattern", role="theme", constraint="sound", pattern="^[a-g]+$")
+    assert sound.params[1].pattern is None
+    for bad, says in (("[a-g", "is not a regular expression"), ("", "must be a non-empty string"), (3, "non-empty")):
+        tool = _tool()
+        tool["input_schema"]["properties"]["pattern"] = {"type": "string", "pattern": bad}
+        with pytest.raises(CatalogueError, match=r"make_sound.*input_schema\.properties\.pattern\.pattern.*" + says):
+            load_catalogue(_write(tmp_path / str(bad), tool))
+
+
 def test_returns_names_the_parameter_its_result_stands_for(tmp_path):
     from memory_kernel.runtime.api import default_registry
 

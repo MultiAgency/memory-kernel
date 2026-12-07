@@ -168,13 +168,15 @@ class OpSpec:
 @dataclass(frozen=True)
 class ToolParam:
     """One typed tool argument. ``kind`` is a store kind label (Person, Organisation, Artifact, Place); ``constraint`` a
-    common-noun concept lemma (checked at plan time); ``many`` means the argument takes a set."""
+    common-noun concept lemma (checked at plan time); ``pattern`` the regular expression its ``input_schema`` property
+    declares (checked at plan time); ``many`` means the argument takes a set."""
 
     name: str
     role: str | None = None
     kind: str | None = None
     constraint: str | None = None
     many: bool = False
+    pattern: str | None = None
 
 
 @dataclass(frozen=True)

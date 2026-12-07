@@ -27,7 +27,7 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import product
 from typing import Any, Protocol
 
-from memory_kernel.runtime.constraints import check_constraint
+from memory_kernel.runtime.constraints import check_constraint, check_pattern
 from memory_kernel.runtime.normalise import NPCut, marked_lemma
 from memory_kernel.runtime.policy import DEFAULT_POLICY, ConfirmationPolicy
 from memory_kernel.runtime.program import VARIADIC, Const, OpSpec, Program, Registry, ToolParam, Var, validate
@@ -176,7 +176,9 @@ class ToolStep:
     #: the step's actor (the turn's speaker): the policy's consent check compares it with the speaker
     actor: str | None
     #: the lexical (WordNet) check of each argument whose parameter declares a ``constraint``: ``{"param", "constraint",
-    #: "result"}`` with result pass / fail / unknown. Advice for the game's Resolve, which is authoritative: never a block
+    #: "result"}``, then its pattern check when its ``input_schema`` property declares a ``pattern``: ``{"param",
+    #: "pattern", "result"}``; result pass / fail / unknown. Advice for the game's Resolve, which is authoritative: never
+    #: a block
     checks: tuple[dict[str, str], ...] = ()
 
 
@@ -750,12 +752,16 @@ def _kind_problems(
     return out
 
 
-def _lexical_checks(params: tuple[ToolParam, ...], args: Mapping[str, Any]) -> tuple[dict[str, str], ...]:
-    return tuple(
-        {"param": p.name, "constraint": p.constraint, "result": check_constraint(args.get(p.name), p)[0]}
-        for p in params
-        if p.constraint is not None
-    )
+def _plan_checks(params: tuple[ToolParam, ...], args: Mapping[str, Any]) -> tuple[dict[str, str], ...]:
+    out: list[dict[str, str]] = []
+    for p in params:
+        if p.constraint is not None:
+            out.append(
+                {"param": p.name, "constraint": p.constraint, "result": check_constraint(args.get(p.name), p)[0]}
+            )
+        if p.pattern is not None:
+            out.append({"param": p.name, "pattern": p.pattern, "result": check_pattern(args.get(p.name), p)[0]})
+    return tuple(out)
 
 
 async def execute(
@@ -841,8 +847,8 @@ async def execute(
                 needs_confirmation=policy.needs_confirmation(shape.specs[i], actor=turn.speaker, speaker=turn.speaker),
                 actor=turn.speaker,
                 checks=(
-                    await asyncio.to_thread(_lexical_checks, shape.specs[i].params, args)  # a spaCy parse: off the loop
-                    if any(p.constraint is not None for p in shape.specs[i].params)
+                    await asyncio.to_thread(_plan_checks, shape.specs[i].params, args)  # a spaCy parse: off the loop
+                    if any(p.constraint is not None or p.pattern is not None for p in shape.specs[i].params)
                     else ()
                 ),
             ),
