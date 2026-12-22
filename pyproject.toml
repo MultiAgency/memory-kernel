@@ -65,7 +65,7 @@ parser = [
     "tokenizers",
     "torch>=2.5,<3",
     "torch-struct>=0.5",
-    "transformers==4.57.6",
+    "transformers==5.25.0",
     "uvicorn",
 ]
 
